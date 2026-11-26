@@ -1,6 +1,7 @@
 """Django settings for the personal portfolio project."""
 import os
 from pathlib import Path
+from urllib.parse import urlparse, unquote
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -27,7 +28,8 @@ if not SECRET_KEY:
     else:
         raise RuntimeError("Set DJANGO_SECRET_KEY when DJANGO_DEBUG is False.")
 
-ALLOWED_HOSTS = ['.vercel.app']
+ALLOWED_HOSTS = ['.vercel.app', 'localhost', '127.0.0.1']
+CSRF_TRUSTED_ORIGINS = ['https://*.vercel.app']
 
 # The admin lives at a private address instead of /admin/
 ADMIN_URL = os.environ.get("ADMIN_URL", "control-room-mk").strip("/") + "/"
@@ -72,12 +74,35 @@ TEMPLATES = [
 
 WSGI_APPLICATION = "portfolio_project.wsgi.application"
 
-DATABASES = {
-    "default": {
-        "ENGINE": "django.db.backends.sqlite3",
-        "NAME": BASE_DIR / "db.sqlite3",
+# ---- Database ----
+def db_from_url(url):
+    """Turn a postgresql://user:pass@host/db URL into a Django DB config."""
+    u = urlparse(url)
+    return {
+        "ENGINE": "django.db.backends.postgresql",
+        "NAME": u.path.lstrip("/"),
+        "USER": unquote(u.username or ""),
+        "PASSWORD": unquote(u.password or ""),
+        "HOST": u.hostname,
+        "PORT": u.port or 5432,
+        "CONN_MAX_AGE": 0,
+        "DISABLE_SERVER_SIDE_CURSORS": True,  # needed for Neon pooled connection
+        "OPTIONS": {"sslmode": "require"},
     }
-}
+
+
+DB_URL = os.environ.get("DB_URL", "")
+
+if DB_URL:
+    DATABASES = {"default": db_from_url(DB_URL)}
+else:
+    # local fallback
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.sqlite3",
+            "NAME": BASE_DIR / "db.sqlite3",
+        }
+    }
 
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
@@ -103,6 +128,9 @@ SESSION_COOKIE_HTTPONLY = True
 SESSION_COOKIE_AGE = 60 * 60 * 6  # admin session lasts 6 hours
 X_FRAME_OPTIONS = "SAMEORIGIN"  # lets the CV preview show inside the Resume page
 SECURE_CONTENT_TYPE_NOSNIFF = True
+
+# Vercel sits behind a proxy, so Django must trust this header
+SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 
 if not DEBUG:
     SECURE_SSL_REDIRECT = True
